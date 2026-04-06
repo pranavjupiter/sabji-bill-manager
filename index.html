@@ -783,5 +783,26 @@
         // Render app
         ReactDOM.render(<WholesaleBillApp />, document.getElementById('root'));
     </script>
+   <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js";
+  import { getFirestore, collection, addDoc } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCx7xffcxgxt7BSBoShb9vj-yosoUuS8Y4",
+    authDomain: "sabji-web.firebaseapp.com",
+    projectId: "sabji-web",
+    storageBucket: "sabji-web.firebasestorage.app",
+    messagingSenderId: "1051269427312",
+    appId: "1:1051269427312:web:5a405ad3118cb1c85644b5"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  window.saveBillToFirebase = async function(data) {
+    await addDoc(collection(db, "bills"), data);
+    alert("Saved to cloud ✅");
+  };
+</script>
 </body>
 </html>
