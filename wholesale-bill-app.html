@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>सब्जी बिल मैनेजर - Wholesale Bill Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
+        
+        * {
+            font-family: 'Poppins', sans-serif;
+        }
+        
+        .heading-display {
+            font-family: 'Playfair Display', serif;
+            font-weight: 700;
+        }
+        
+        .app-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .card-hover {
+            transition: all 0.3s ease;
+        }
+        
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+        }
+        
+        .btn-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-gradient:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .tab-active {
+            border-bottom: 3px solid #667eea;
+            color: #667eea;
+        }
+        
+        .tab-inactive {
+            border-bottom: 3px solid transparent;
+            color: #6b7280;
+        }
+        
+        .status-badge-paid {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        
+        .status-badge-unpaid {
+            background: #fee2e2;
+            color: #7f1d1d;
+        }
+        
+        .status-badge-partial {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .loader {
+            border: 4px solid #f3f4f6;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .receipt-preview {
+            background: #f9fafb;
+            border: 2px dashed #d1d5db;
+            border-radius: 8px;
+            padding: 1rem;
+        }
+
+        .tooltip {
+            position: relative;
+            display: inline-block;
+        }
+
+        .tooltip .tooltiptext {
+            visibility: hidden;
+            width: 200px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 6px;
+            padding: 5px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            margin-left: -100px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            font-size: 12px;
+        }
+
+        .tooltip:hover .tooltiptext {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@v5/dist/tesseract.min.js"></script>
+    
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Firebase configuration (Replace with your actual config)
+        const firebaseConfig = {
+            apiKey: "AIzaSyDemoKey123456789_REPLACE_ME",
+            authDomain: "sabji-bill-manager.firebaseapp.com",
+            projectId: "sabji-bill-manager",
+            storageBucket: "sabji-bill-manager.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef123456"
+        };
+
+        // Local storage fallback (when Firebase not configured)
+        const useStorage = () => {
+            const [bills, setBills] = useState([]);
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => {
+                try {
+                    const stored = localStorage.getItem('wholesale_bills');
+                    if (stored) {
+                        setBills(JSON.parse(stored));
+                    }
+                } catch (err) {
+                    console.error('Storage error:', err);
+                }
+                setLoading(false);
+            }, []);
+
+            const saveBills = (newBills) => {
+                try {
+                    localStorage.setItem('wholesale_bills', JSON.stringify(newBills));
+                    setBills(newBills);
+                } catch (err) {
+                    alert('Storage full or error occurred');
+                    console.error('Save error:', err);
+                }
+            };
+
+            return { bills, saveBills, loading };
+        };
+
+        // OCR Processing with Tesseract
+        const useOCR = () => {
+            const [loading, setLoading] = useState(false);
+
+            const extractFromImage = async (imageFile) => {
+                setLoading(true);
+                try {
+                    const worker = await Tesseract.createWorker();
+                    const result = await worker.recognize(imageFile);
+                    const text = result.data.text;
+                    await worker.terminate();
+                    
+                    // Parse extracted text
+                    const lines = text.split('\n').filter(l => l.trim());
+                    return {
+                        success: true,
+                        text: text,
+                        items: parseExtractedText(lines)
+                    };
+                } catch (err) {
+                    console.error('OCR error:', err);
+                    return { success: false, error: err.message };
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const parseExtractedText = (lines) => {
+                const items = [];
+                const priceRegex = /(\d+\.?\d*)/g;
+                const quantityRegex = /(\d+\.?\d*)\s*(kg|piece|box|lb)/i;
+
+                lines.forEach(line => {
+                    if (line.length > 2) {
+                        const qtyMatch = line.match(quantityRegex);
+                        const priceMatches = line.match(priceRegex);
+                        
+                        if (qtyMatch && priceMatches) {
+                            items.push({
+                                name: line.replace(quantityRegex, '').replace(priceRegex, '').trim(),
+                                qty: parseFloat(qtyMatch[1]) || 0,
+                                unit: qtyMatch[2] || 'kg',
+                                price: priceMatches.length > 0 ? parseFloat(priceMatches[priceMatches.length - 1]) : 0
+                            });
+                        }
+                    }
+                });
+                return items;
+            };
+
+            return { extractFromImage, loading };
+        };
+
+        // Main App Component
+        function WholesaleBillApp() {
+            const { bills, saveBills, loading: storageLoading } = useStorage();
+            const { extractFromImage, loading: ocrLoading } = useOCR();
+            
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [suppliers, setSuppliers] = useState([]);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
+            const [showModal, setShowModal] = useState(false);
+            const [ocrText, setOcrText] = useState('');
+            const fileInputRef = useRef(null);
+
+            // Calculate suppliers and totals
+            useEffect(() => {
+                const supplierMap = {};
+                bills.forEach(bill => {
+                    if (!supplierMap[bill.supplier]) {
+                        supplierMap[bill.supplier] = {
+                            name: bill.supplier,
+                            totalAmount: 0,
+                            billCount: 0,
+                            bills: [],
+                            status: 'unpaid'
+                        };
+                    }
+                    supplierMap[bill.supplier].totalAmount += bill.total;
+                    supplierMap[bill.supplier].billCount += 1;
+                    supplierMap[bill.supplier].bills.push(bill);
+                });
+                setSuppliers(Object.values(supplierMap));
+            }, [bills]);
+
+            // Handle photo upload and OCR
+            const handlePhotoUpload = async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+
+                const result = await extractFromImage(file);
+                if (result.success) {
+                    setOcrText(result.text);
+                    // Pre-fill modal with extracted items
+                    setShowModal(true);
+                } else {
+                    alert('OCR failed: ' + result.error);
+                }
+            };
+
+            // Add new bill
+            const addBill = (billData) => {
+                const newBill = {
+                    id: Date.now(),
+                    ...billData,
+                    createdAt: new Date().toISOString()
+                };
+                const updatedBills = [...bills, newBill];
+                saveBills(updatedBills);
+                setShowModal(false);
+            };
+
+            // Delete bill
+            const deleteBill = (billId) => {
+                if (confirm('क्या आप यह बिल हटाना चाहते हैं?')) {
+                    const updatedBills = bills.filter(b => b.id !== billId);
+                    saveBills(updatedBills);
+                }
+            };
+
+            // Update payment status
+            const updatePaymentStatus = (supplierId, status) => {
+                const updated = suppliers.map(s => 
+                    s.name === supplierId ? { ...s, status } : s
+                );
+                setSuppliers(updated);
+            };
+
+            // Filter bills by month
+            const monthlyBills = bills.filter(b => 
+                b.date?.startsWith(selectedMonth)
+            );
+
+            // Search functionality
+            const filteredSuppliers = suppliers.filter(s =>
+                s.name.toLowerCase().includes(searchTerm.toLowerCase())
+            );
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50">
+                    {/* Header */}
+                    <header className="app-gradient text-white shadow-lg">
+                        <div className="max-w-7xl mx-auto px-4 py-6">
+                            <div className="flex justify-between items-center">
+                                <div>
+                                    <h1 className="heading-display text-4xl font-bold">🥬 सब्जी बिल मैनेजर</h1>
+                                    <p className="text-purple-100 mt-1">Wholesale Billing Management System</p>
+                                </div>
+                                <div className="text-right">
+                                    <p className="text-sm text-purple-100">कुल बिल: {bills.length}</p>
+                                    <p className="text-2xl font-bold">₹{bills.reduce((sum, b) => sum + b.total, 0).toLocaleString('hi-IN')}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Navigation Tabs */}
+                    <nav className="bg-white shadow-sm sticky top-0 z-40">
+                        <div className="max-w-7xl mx-auto px-4">
+                            <div className="flex gap-8 border-b">
+                                {[
+                                    { id: 'dashboard', label: '📊 डैशबोर्ड' },
+                                    { id: 'add-bill', label: '➕ नया बिल' },
+                                    { id: 'bills', label: '📋 सभी बिल' },
+                                    { id: 'settlement', label: '💳 सेटलमेंट' }
+                                ].map(tab => (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={`py-4 font-medium text-sm transition-all ${
+                                            activeTab === tab.id
+                                                ? 'tab-active text-purple-600'
+                                                : 'tab-inactive hover:text-gray-900'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </nav>
+
+                    {/* Main Content */}
+                    <main className="max-w-7xl mx-auto px-4 py-8">
+                        {storageLoading && (
+                            <div className="flex justify-center py-12">
+                                <div className="loader"></div>
+                            </div>
+                        )}
+
+                        {/* Dashboard Tab */}
+                        {activeTab === 'dashboard' && !storageLoading && (
+                            <div className="fade-in space-y-6">
+                                {/* Stats */}
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                    <div className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                        <p className="text-gray-600 text-sm font-medium">कुल सप्लायर्स</p>
+                                        <p className="text-3xl font-bold text-purple-600 mt-2">{suppliers.length}</p>
+                                    </div>
+                                    <div className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                        <p className="text-gray-600 text-sm font-medium">कुल बिल</p>
+                                        <p className="text-3xl font-bold text-blue-600 mt-2">{bills.length}</p>
+                                    </div>
+                                    <div className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                        <p className="text-gray-600 text-sm font-medium">कुल धनराशि</p>
+                                        <p className="text-3xl font-bold text-green-600 mt-2">₹{(bills.reduce((sum, b) => sum + b.total, 0) / 100000).toFixed(1)}L</p>
+                                    </div>
+                                    <div className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                        <p className="text-gray-600 text-sm font-medium">इस महीने</p>
+                                        <p className="text-3xl font-bold text-orange-600 mt-2">₹{monthlyBills.reduce((sum, b) => sum + b.total, 0).toLocaleString('hi-IN', { notation: 'compact' })}</p>
+                                    </div>
+                                </div>
+
+                                {/* Top Suppliers */}
+                                <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-6">
+                                    <h2 className="text-xl font-bold text-gray-900 mb-4">🏆 शीर्ष सप्लायर्स</h2>
+                                    <div className="space-y-3">
+                                        {suppliers.slice(0, 5).map((supplier, idx) => (
+                                            <div key={idx} className="flex justify-between items-center pb-3 border-b last:border-b-0">
+                                                <div>
+                                                    <p className="font-medium text-gray-900">{supplier.name}</p>
+                                                    <p className="text-sm text-gray-500">{supplier.billCount} बिल</p>
+                                                </div>
+                                                <p className="font-bold text-gray-900">₹{supplier.totalAmount.toLocaleString('hi-IN')}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Add Bill Tab */}
+                        {activeTab === 'add-bill' && !storageLoading && (
+                            <div className="fade-in">
+                                <AddBillForm 
+                                    onAdd={addBill}
+                                    onPhotoUpload={handlePhotoUpload}
+                                    ocrLoading={ocrLoading}
+                                    ocrText={ocrText}
+                                    fileInputRef={fileInputRef}
+                                />
+                            </div>
+                        )}
+
+                        {/* Bills Tab */}
+                        {activeTab === 'bills' && !storageLoading && (
+                            <div className="fade-in space-y-4">
+                                <input
+                                    type="text"
+                                    placeholder="🔍 सप्लायर खोजें..."
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                />
+                                
+                                <div className="space-y-4">
+                                    {monthlyBills.length === 0 ? (
+                                        <div className="bg-white rounded-lg p-8 text-center border border-gray-200">
+                                            <p className="text-gray-500 text-lg">इस महीने कोई बिल नहीं 📭</p>
+                                        </div>
+                                    ) : (
+                                        monthlyBills.map(bill => (
+                                            <div key={bill.id} className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                                <div className="flex justify-between items-start mb-4">
+                                                    <div>
+                                                        <p className="font-bold text-gray-900 text-lg">{bill.supplier}</p>
+                                                        <p className="text-sm text-gray-500">बिल #{bill.billNo} • {new Date(bill.date).toLocaleDateString('hi-IN')}</p>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => deleteBill(bill.id)}
+                                                        className="px-3 py-1 text-red-600 hover:bg-red-50 rounded-lg text-sm font-medium"
+                                                    >
+                                                        🗑️ हटाएं
+                                                    </button>
+                                                </div>
+                                                
+                                                <div className="bg-gray-50 rounded-lg p-4 mb-4">
+                                                    {bill.items.map((item, idx) => (
+                                                        <div key={idx} className="flex justify-between text-sm py-2 border-b last:border-b-0">
+                                                            <span className="text-gray-700">{item.name} ({item.qty} {item.unit})</span>
+                                                            <span className="font-medium text-gray-900">₹{(item.qty * item.price).toFixed(2)}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                
+                                                <div className="flex justify-between items-center pt-4 border-t">
+                                                    <p className="font-medium text-gray-600">कुल:</p>
+                                                    <p className="text-2xl font-bold text-purple-600">₹{bill.total.toFixed(2)}</p>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Settlement Tab */}
+                        {activeTab === 'settlement' && !storageLoading && (
+                            <div className="fade-in space-y-4">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h2 className="text-2xl font-bold text-gray-900">💳 मासिक सेटलमेंट</h2>
+                                    <input
+                                        type="month"
+                                        value={selectedMonth}
+                                        onChange={(e) => setSelectedMonth(e.target.value)}
+                                        className="px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                    />
+                                </div>
+
+                                <div className="space-y-4">
+                                    {filteredSuppliers.length === 0 ? (
+                                        <div className="bg-white rounded-lg p-8 text-center border border-gray-200">
+                                            <p className="text-gray-500">कोई सप्लायर नहीं 🤔</p>
+                                        </div>
+                                    ) : (
+                                        filteredSuppliers.map((supplier, idx) => {
+                                            const supplierMonthlyBills = supplier.bills.filter(b => 
+                                                b.date?.startsWith(selectedMonth)
+                                            );
+                                            const monthlyTotal = supplierMonthlyBills.reduce((sum, b) => sum + b.total, 0);
+
+                                            return (
+                                                <div key={idx} className="bg-white rounded-lg p-6 card-hover shadow-sm border border-gray-100">
+                                                    <div className="flex justify-between items-start mb-4">
+                                                        <div>
+                                                            <p className="font-bold text-gray-900 text-lg">{supplier.name}</p>
+                                                            <p className="text-sm text-gray-500">{supplierMonthlyBills.length} बिल इस महीने</p>
+                                                        </div>
+                                                        <span className={`px-3 py-1 rounded-full text-sm font-medium status-badge-${supplier.status}`}>
+                                                            {supplier.status === 'paid' && '✓ भुगतान किया'}
+                                                            {supplier.status === 'unpaid' && '⏳ बकाया'}
+                                                            {supplier.status === 'partial' && '⚠️ आंशिक'}
+                                                        </span>
+                                                    </div>
+
+                                                    {supplierMonthlyBills.length > 0 && (
+                                                        <div className="bg-gray-50 rounded-lg p-4 mb-4 text-sm">
+                                                            <p className="text-gray-600 mb-2">बिल विवरण:</p>
+                                                            {supplierMonthlyBills.map((bill, i) => (
+                                                                <div key={i} className="flex justify-between py-1">
+                                                                    <span className="text-gray-700">#{bill.billNo}</span>
+                                                                    <span className="font-medium">₹{bill.total.toFixed(2)}</span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                    <div className="flex justify-between items-center pt-4 border-t">
+                                                        <div>
+                                                            <p className="text-gray-600 text-sm">कुल धनराशि:</p>
+                                                            <p className="text-2xl font-bold text-purple-600 mt-1">₹{monthlyTotal.toFixed(2)}</p>
+                                                        </div>
+                                                        <div className="flex gap-2">
+                                                            {['unpaid', 'partial', 'paid'].map(status => (
+                                                                <button
+                                                                    key={status}
+                                                                    onClick={() => updatePaymentStatus(supplier.name, status)}
+                                                                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                                                                        supplier.status === status
+                                                                            ? 'bg-purple-600 text-white'
+                                                                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                                                    }`}
+                                                                >
+                                                                    {status === 'unpaid' && '⏳'}
+                                                                    {status === 'partial' && '⚠️'}
+                                                                    {status === 'paid' && '✓'}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="bg-gray-800 text-white py-6 mt-12">
+                        <div className="max-w-7xl mx-auto px-4 text-center">
+                            <p className="text-gray-400 text-sm">💾 आपका डेटा ब्राउज़र में सुरक्षित रूप से सहेजा गया है | Data saved locally in your browser</p>
+                            <p className="text-gray-500 text-xs mt-2">Built with ❤️ for Indian Wholesale Businesses</p>
+                        </div>
+                    </footer>
+                </div>
+            );
+        }
+
+        // AddBillForm Component
+        function AddBillForm({ onAdd, onPhotoUpload, ocrLoading, ocrText, fileInputRef }) {
+            const [formData, setFormData] = useState({
+                supplier: '',
+                date: new Date().toISOString().split('T')[0],
+                billNo: '',
+                items: [{ name: '', qty: 0, unit: 'kg', price: 0 }]
+            });
+
+            const handleAddItem = () => {
+                setFormData({
+                    ...formData,
+                    items: [...formData.items, { name: '', qty: 0, unit: 'kg', price: 0 }]
+                });
+            };
+
+            const handleItemChange = (idx, field, value) => {
+                const newItems = [...formData.items];
+                newItems[idx] = { ...newItems[idx], [field]: field === 'name' ? value : parseFloat(value) || 0 };
+                setFormData({ ...formData, items: newItems });
+            };
+
+            const handleRemoveItem = (idx) => {
+                const newItems = formData.items.filter((_, i) => i !== idx);
+                setFormData({ ...formData, items: newItems || [{ name: '', qty: 0, unit: 'kg', price: 0 }] });
+            };
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (!formData.supplier || !formData.date || !formData.billNo) {
+                    alert('कृपया सभी आवश्यक फील्ड भरें');
+                    return;
+                }
+
+                const total = formData.items.reduce((sum, item) => sum + (item.qty * item.price), 0);
+                onAdd({
+                    ...formData,
+                    total
+                });
+
+                setFormData({
+                    supplier: '',
+                    date: new Date().toISOString().split('T')[0],
+                    billNo: '',
+                    items: [{ name: '', qty: 0, unit: 'kg', price: 0 }]
+                });
+            };
+
+            return (
+                <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-sm border border-gray-100 p-8 max-w-3xl mx-auto">
+                    <h2 className="text-2xl font-bold text-gray-900 mb-8">➕ नया बिल जोड़ें</h2>
+
+                    {/* Photo Upload */}
+                    <div className="mb-6 p-6 bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg border-2 border-dashed border-purple-300">
+                        <p className="text-gray-700 font-medium mb-4">📸 बिल की फोटो अपलोड करें (OCR से स्वचालित निष्कर्षण)</p>
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            onChange={onPhotoUpload}
+                            accept="image/*"
+                            className="hidden"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={ocrLoading}
+                            className="btn-gradient text-white px-6 py-3 rounded-lg font-medium disabled:opacity-50"
+                        >
+                            {ocrLoading ? '🔄 प्रोसेस कर रहे हैं...' : '📸 फोटो अपलोड करें'}
+                        </button>
+                        {ocrText && (
+                            <div className="mt-4 p-3 bg-white rounded-lg border border-green-300 text-sm text-gray-700">
+                                <p className="text-green-700 font-medium">✓ OCR सफल! डेटा निकाला गया</p>
+                                <p className="mt-2 text-gray-600 line-clamp-3">{ocrText.substring(0, 200)}...</p>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Basic Info */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                        <div>
+                            <label className="block text-gray-700 font-medium mb-2">सप्लायर का नाम *</label>
+                            <input
+                                type="text"
+                                value={formData.supplier}
+                                onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
+                                placeholder="जैसे: राज सब्जी वाला"
+                                className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-gray-700 font-medium mb-2">तारीख *</label>
+                            <input
+                                type="date"
+                                value={formData.date}
+                                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                                className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-gray-700 font-medium mb-2">बिल नंबर *</label>
+                            <input
+                                type="text"
+                                value={formData.billNo}
+                                onChange={(e) => setFormData({ ...formData, billNo: e.target.value })}
+                                placeholder="001"
+                                className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                required
+                            />
+                        </div>
+                    </div>
+
+                    {/* Items */}
+                    <div className="mb-6">
+                        <h3 className="text-lg font-bold text-gray-900 mb-4">🥬 सब्जियों की जानकारी</h3>
+                        <div className="space-y-3 mb-4">
+                            {formData.items.map((item, idx) => (
+                                <div key={idx} className="flex gap-3 items-end">
+                                    <div className="flex-1">
+                                        <label className="block text-gray-700 font-medium mb-1 text-sm">सब्जी का नाम</label>
+                                        <input
+                                            type="text"
+                                            value={item.name}
+                                            onChange={(e) => handleItemChange(idx, 'name', e.target.value)}
+                                            placeholder="टमाटर"
+                                            className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                                        />
+                                    </div>
+                                    <div className="w-24">
+                                        <label className="block text-gray-700 font-medium mb-1 text-sm">मात्रा</label>
+                                        <input
+                                            type="number"
+                                            value={item.qty}
+                                            onChange={(e) => handleItemChange(idx, 'qty', e.target.value)}
+                                            step="0.1"
+                                            className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                                        />
+                                    </div>
+                                    <div className="w-20">
+                                        <label className="block text-gray-700 font-medium mb-1 text-sm">यूनिट</label>
+                                        <select
+                                            value={item.unit}
+                                            onChange={(e) => handleItemChange(idx, 'unit', e.target.value)}
+                                            className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                                        >
+                                            <option value="kg">kg</option>
+                                            <option value="piece">piece</option>
+                                            <option value="box">box</option>
+                                            <option value="lb">lb</option>
+                                        </select>
+                                    </div>
+                                    <div className="w-24">
+                                        <label className="block text-gray-700 font-medium mb-1 text-sm">कीमत</label>
+                                        <input
+                                            type="number"
+                                            value={item.price}
+                                            onChange={(e) => handleItemChange(idx, 'price', e.target.value)}
+                                            step="0.01"
+                                            className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                                        />
+                                    </div>
+                                    <div className="text-right">
+                                        <p className="text-sm text-gray-600 mb-1">कुल</p>
+                                        <p className="font-bold text-purple-600">₹{(item.qty * item.price).toFixed(2)}</p>
+                                    </div>
+                                    {formData.items.length > 1 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemoveItem(idx)}
+                                            className="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg font-medium mb-1"
+                                        >
+                                            🗑️
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleAddItem}
+                            className="text-purple-600 hover:text-purple-700 font-medium text-sm"
+                        >
+                            + और आइटम जोड़ें
+                        </button>
+                    </div>
+
+                    {/* Summary */}
+                    <div className="bg-gray-50 rounded-lg p-4 mb-6">
+                        <div className="flex justify-between items-center">
+                            <p className="text-gray-600 font-medium">कुल धनराशि:</p>
+                            <p className="text-3xl font-bold text-purple-600">₹{formData.items.reduce((sum, item) => sum + (item.qty * item.price), 0).toFixed(2)}</p>
+                        </div>
+                    </div>
+
+                    {/* Submit */}
+                    <button
+                        type="submit"
+                        className="w-full btn-gradient text-white py-3 rounded-lg font-bold text-lg"
+                    >
+                        ✓ बिल सहेजें
+                    </button>
+                </form>
+            );
+        }
+
+        // Render app
+        ReactDOM.render(<WholesaleBillApp />, document.getElementById('root'));
+    </script>
+</body>
+</html>
