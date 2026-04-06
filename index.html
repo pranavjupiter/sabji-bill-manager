@@ -284,16 +284,26 @@
             };
 
             // Add new bill
-            const addBill = (billData) => {
-                const newBill = {
-                    id: Date.now(),
-                    ...billData,
-                    createdAt: new Date().toISOString()
-                };
-                const updatedBills = [...bills, newBill];
-                saveBills(updatedBills);
-                setShowModal(false);
-            };
+            const addBill = async (billData) => {
+    const newBill = {
+        id: Date.now(),
+        ...billData,
+        createdAt: new Date().toISOString()
+    };
+
+    // 🔥 Firebase me save
+    try {
+        await window.saveBillToFirebase(newBill);
+    } catch (e) {
+        console.error("Firebase error:", e);
+    }
+
+    // Local storage bhi rakho (backup)
+    const updatedBills = [...bills, newBill];
+    saveBills(updatedBills);
+
+    setShowModal(false);
+};
 
             // Delete bill
             const deleteBill = (billId) => {
